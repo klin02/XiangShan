@@ -647,7 +647,7 @@ class XSTileDiffTop(implicit p: Parameters) extends XSTop {
     override def difftestMemIO: Option[DifftestMemIO] = Some(DifftestMemIO(memory))
     override def difftestFpgaIO: Option[DifftestFpgaIO] = Some(DifftestFpgaIO(
       peri = Some(peripheral),
-      dma = dma,
+      dma = None,
       extIntrs = Some(io.extIntrs),
       rtcClock = Some(io.rtc_clock),
       jtag = Some(DifftestJTAGIO(
@@ -670,7 +670,7 @@ class XSTileDiffTop(implicit p: Parameters) extends XSTop {
         io.pll0_ctrl,
         io.debug_reset,
         io.cacheable_check,
-        io.riscv_halt,
+        io.riscv_wfi,
         io.riscv_critical_error,
         io.riscv_rst_vec,
         io.traceCoreInterface,
