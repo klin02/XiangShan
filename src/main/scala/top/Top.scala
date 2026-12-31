@@ -20,7 +20,8 @@ package top
 import chisel3._
 import chisel3.util._
 import chisel3.experimental.dataview._
-import difftest.{DifftestMemIO, DifftestModule, HasDiffTestInterfaces}
+import difftest.{DifftestFpgaIO, DifftestJTAGIO, DifftestMemIO, DifftestModule, HasDiffTestInterfaces}
+import difftest.common.{AXI4Bundle => DifftestAXI4Bundle}
 import xiangshan._
 import utils._
 import utility._
@@ -644,6 +645,54 @@ class XSTileDiffTop(implicit p: Parameters) extends XSTop {
     override protected def implicitClock: Clock = io.clock
     override protected def implicitReset: Reset = io.reset
     override def difftestMemIO: Option[DifftestMemIO] = Some(DifftestMemIO(memory))
+    override def difftestFpgaIO: Option[DifftestFpgaIO] = Some(DifftestFpgaIO(
+      peri = Some(peripheral),
+      dma = dma,
+      extIntrs = Some(io.extIntrs),
+      rtcClock = Some(io.rtc_clock),
+      jtag = Some(DifftestJTAGIO(
+        tck = io.systemjtag.jtag.TCK,
+        tms = io.systemjtag.jtag.TMS,
+        tdi = io.systemjtag.jtag.TDI,
+        tdoData = io.systemjtag.jtag.TDO.data,
+        tdoDriven = io.systemjtag.jtag.TDO.driven,
+        reset = io.systemjtag.reset,
+        mfrId = Some(io.systemjtag.mfr_id),
+        partNumber = Some(io.systemjtag.part_number),
+        version = Some(io.systemjtag.version),
+      )),
+      simTopInstName = "u_XSTop",
+      unusedPorts = Seq[Data](
+        auto,
+        nmi,
+        io.sram_config,
+        io.pll0_lock,
+        io.pll0_ctrl,
+        io.debug_reset,
+        io.cacheable_check,
+        io.riscv_halt,
+        io.riscv_critical_error,
+        io.riscv_rst_vec,
+        io.traceCoreInterface,
+      ) ++ io.riscv_rst_mtvec.toSeq ++ imsic_axi4.toSeq ++ imsic_axi4s.toSeq,
+      tieOff = () => {
+        nmi.getWrappedValue := 0.U.asTypeOf(nmi.getWrappedValue)
+        io.sram_config := 0.U
+        io.pll0_lock := true.B
+        io.cacheable_check.req.foreach { req =>
+          req.valid := false.B
+          req.bits := 0.U.asTypeOf(req.bits)
+        }
+        io.riscv_rst_vec.foreach(_ := "h000010000000".U)
+        io.riscv_rst_mtvec.foreach(_.foreach(_ := 0.U))
+        io.traceCoreInterface.foreach { trace =>
+          trace.fromEncoder.enable := false.B
+          trace.fromEncoder.stall := false.B
+        }
+        imsic_axi4.foreach(DifftestAXI4Bundle.tieOffSlave)
+        imsic_axi4s.foreach(_.foreach(DifftestAXI4Bundle.tieOffSlave))
+      },
+    ))
   }
   override lazy val module = new XSTileDiffTopImp(this)
 }
@@ -666,7 +715,7 @@ object TopMain extends App {
     Generator.execute(firrtlOpts, DifftestModule.top(soc.module, topPrefix), firtoolOpts)
   } else if (config(SoCParamsKey).UseXSTileDiffTop) {
     val soc = DisableMonitors(p => LazyModule(new XSTileDiffTop()(p)))(config)
-    Generator.execute(firrtlOpts, DifftestModule.top(soc.module, topPrefix), firtoolOpts)
+    Generator.execute(firrtlOpts, DifftestModule.fpgaTop(soc.module, topPrefix), firtoolOpts)
   } else {
     if (enableDifftest) {
       // TODO: Temporarily force XSTop to use internal DPI-C; will later split Top and Difftest like DiffTop

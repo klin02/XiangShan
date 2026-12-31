@@ -1,0 +1,145 @@
+name: UVHS VP1902 Build (XiangShan V3)
+
+on:
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Force rebuild even if SHAs match latest-built.json"
+        type: boolean
+        required: false
+        default: false
+      env_scripts_ref:
+        description: "klin02/env-scripts branch/tag/SHA"
+        type: string
+        required: false
+        default: "feat/uvhs-ci-xs"
+      trigger_run:
+        description: "Automatically dispatch uvhs-run.yml on build success"
+        type: boolean
+        required: false
+        default: true
+      sample_count:
+        description: "SPEC pool items to run ('0' or 'all' = all enabled SPEC; >0 = random sample)"
+        type: string
+        required: false
+        default: "0"
+      board_slot:
+        description: "Target UVHS FPGA slot (XS V3 default: b0.f2; b0.f0/f1/b1.f0/f1 refused)"
+        type: string
+        required: false
+        default: "b0.f2"
+  # Daily automated rebuild is intentionally disabled for now so validated V2/V3
+  # bitstreams are not preempted while SPEC suites run. To re-enable later:
+  # 1. Uncomment the schedule block below (and merge/set default branch if needed),
+  # 2. Optionally add `push: { branches: [ci/uvhs-v3] }` guarded by github.actor == 'klin02'.
+  # schedule:
+  #   - cron: "0 18 * * *"
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: uvhs-build-xs-v3
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Public repo safety guard: never run untrusted actors or PR events on self-hosted runners.
+    if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && (github.event_name != 'push' || github.actor == 'klin02')
+    runs-on: [self-hosted, uvhs-build]
+    timeout-minutes: 480
+    steps:
+      - name: Checkout XiangShan V3 (with submodules)
+        uses: actions/checkout@v4
+        with:
+          path: xiangshan
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Checkout klin02/env-scripts
+        uses: actions/checkout@v4
+        with:
+          repository: klin02/env-scripts
+          ref: ${{ inputs.env_scripts_ref || 'feat/uvhs-ci-xs' }}
+          path: env-scripts
+
+      - name: Check if source update requires rebuild
+        id: check
+        env:
+          DESIGN: xs-v3
+          CPU: kmh
+          DESIGN_DIR: ${{ github.workspace }}/xiangshan
+          ENV_SCRIPTS_DIR: ${{ github.workspace }}/env-scripts
+          BOARD_SLOT: ${{ inputs.board_slot || 'b0.f2' }}
+          UVHS_V1_GLOBAL_CLOCKS: "18 19 20 21"
+          XS_CONFIG: FpgaDiffDefaultConfig
+          DIFFTEST_REF: 0addcc74bd0fb523dd2f150b2dfcf7cf81417558
+          FORCE_BUILD: ${{ inputs.force_build && '1' || '0' }}
+        run: |
+          bash env-scripts/fpga_diff/ci/build_uvhs.sh --check-only
+
+      - name: Build and atomically stage UVHS VP1902 bitstream (V3 -> b0.f2)
+        id: build
+        if: steps.check.outputs.should_build == 'true'
+        env:
+          DESIGN: xs-v3
+          CPU: kmh
+          DESIGN_DIR: ${{ github.workspace }}/xiangshan
+          ENV_SCRIPTS_DIR: ${{ github.workspace }}/env-scripts
+          BOARD_SLOT: ${{ inputs.board_slot || 'b0.f2' }}
+          UVHS_V1_GLOBAL_CLOCKS: "18 19 20 21"
+          XS_CONFIG: FpgaDiffDefaultConfig
+          XS_ISSUE: E.b
+          XS_DIFFTEST_CONFIG: ESBIFDU
+          XS_EXTERNAL_LLC: "0"
+          RTL_INCLUDE: ""
+          DIFFTEST_REPO: https://github.com/klin02/difftest.git
+          DIFFTEST_REF: 0addcc74bd0fb523dd2f150b2dfcf7cf81417558
+          FORCE_BUILD: ${{ inputs.force_build && '1' || '0' }}
+          WORK_ROOT: /var/tmp/uvhs-ci-work
+          HEAVY_BUILD_LOCK: /var/tmp/uvhs-ci-heavy-build.lock
+          ANCHOR_ROOT: /var/tmp/uvhs-ci-anchors
+          ANCHOR_ENABLE: "1"
+          ARTIFACT_REMOTE: hejian-1902:/rd_scratch/uvhs-ci
+          NFS_BUNDLE_ROOT: /nfs/home/youkunlin/uvhs-ci/bundles
+          VIVADO_JOBS: "8"
+          UVHS_PNR_MAX_THREADS: "8"
+          UVHS_PNR_BIT_THREADS: "8"
+          UVHS_PNR_STRATEGY: uv_placer_balance_slrs
+          UVHS_PNR_SKIP_UTIL: "1"
+          UVHS_PNR_DUMP_PRE_WR_BIT: "1"
+        run: |
+          bash env-scripts/fpga_diff/ci/build_uvhs.sh
+
+      - name: Upload build logs
+        if: always() && steps.check.outputs.should_build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: uvhs-xs-v3-build-logs-${{ github.run_id }}
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            /var/tmp/uvhs-ci-work/logs/${{ steps.build.outputs.bundle_id || 'xs-v3-*' }}/0*.log
+            /var/tmp/uvhs-ci-work/logs/${{ steps.build.outputs.bundle_id || 'xs-v3-*' }}/frontend_run.log
+            /var/tmp/uvhs-ci-work/logs/${{ steps.build.outputs.bundle_id || 'xs-v3-*' }}/backend_run.log
+            /var/tmp/uvhs-ci-work/logs/${{ steps.build.outputs.bundle_id || 'xs-v3-*' }}/time.log
+            /var/tmp/uvhs-ci-work/logs/${{ steps.build.outputs.bundle_id || 'xs-v3-*' }}/anchor-resolve.err
+
+      - name: Trigger board regression workflow (V3 -> b0.f2)
+        if: success() && steps.check.outputs.should_build == 'true' && inputs.trigger_run != false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_ID: ${{ steps.build.outputs.bundle_id }}
+          ENV_SCRIPTS_REF: ${{ inputs.env_scripts_ref || 'feat/uvhs-ci-xs' }}
+          SAMPLE_COUNT: ${{ inputs.sample_count || '0' }}
+          BOARD_SLOT: ${{ inputs.board_slot || 'b0.f2' }}
+        run: |
+          export PATH="/nfs/home/youkunlin/.nvm/versions/node/v24.15.0/bin:/nfs/home/youkunlin/.local/bin:${PATH}"
+          gh workflow run uvhs-run.yml \
+            --repo "${GITHUB_REPOSITORY}" \
+            --ref ci/uvhs-v3 \
+            -f "bundle_id=${BUNDLE_ID}" \
+            -f "env_scripts_ref=${ENV_SCRIPTS_REF}" \
+            -f "sample_count=${SAMPLE_COUNT}" \
+            -f "board_slot=${BOARD_SLOT}"

@@ -1,0 +1,111 @@
+name: UVHS VP1902 Board Run (XiangShan V3)
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "Artifact bundle ID or 'latest'"
+        type: string
+        required: false
+        default: "latest"
+      env_scripts_ref:
+        description: "klin02/env-scripts branch/tag/SHA"
+        type: string
+        required: false
+        default: "feat/uvhs-ci-xs"
+      sample_count:
+        description: "SPEC pool items to run ('0' or 'all' = all enabled SPEC; >0 = random sample; 'none' = smoke only)"
+        type: string
+        required: false
+        default: "0"
+      seed:
+        description: "Optional RNG seed (default: YYYYMMDD-<short_sha>)"
+        type: string
+        required: false
+        default: ""
+      board_slot:
+        description: "Target UVHS FPGA slot (XS V3 default: b0.f2)"
+        type: string
+        required: false
+        default: "b0.f2"
+      global_clocks:
+        description: "Space-separated V1 global clocks for this slot"
+        type: string
+        required: false
+        default: "18 19 20 21"
+      extra_args:
+        description: "Optional extra flags for run_suite.py (e.g. --only am-hello,linux-hello)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uvhs-board-b0f2
+  cancel-in-progress: true
+
+jobs:
+  board-run:
+    # Public repo safety guard: never run pull_request events on self-hosted runners.
+    if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+    runs-on: [self-hosted, uvhs-run]
+    timeout-minutes: 480
+    steps:
+      - name: Checkout klin02/env-scripts
+        uses: actions/checkout@v4
+        with:
+          repository: klin02/env-scripts
+          ref: ${{ inputs.env_scripts_ref || 'feat/uvhs-ci-xs' }}
+          path: env-scripts
+
+      - name: Run UVHS board regression suite (XiangShan V3 -> b0.f2)
+        id: suite
+        env:
+          BUNDLE_ID: ${{ inputs.bundle_id || 'latest' }}
+          SAMPLE_COUNT: ${{ inputs.sample_count || '0' }}
+          SEED: ${{ inputs.seed || '' }}
+          BOARD_SLOT: ${{ inputs.board_slot || 'b0.f2' }}
+          GLOBAL_CLOCKS: ${{ inputs.global_clocks || '18 19 20 21' }}
+          EXTRA_ARGS: ${{ inputs.extra_args || '' }}
+          RUN_ID: gha-${{ github.run_id }}-${{ github.run_attempt }}
+          ENV_SCRIPTS_DIR: ${{ github.workspace }}/env-scripts
+        run: |
+          rm -rf ci-results
+          args=(
+            "${ENV_SCRIPTS_DIR}/fpga_diff/ci/run_suite.py"
+            --suite "${ENV_SCRIPTS_DIR}/fpga_diff/ci/workloads-xs-v3.json"
+            --design xs-v3
+            --repo "${GITHUB_REPOSITORY}"
+            --bundle-id "${BUNDLE_ID}"
+            --board-slot "${BOARD_SLOT}"
+            --global-clocks "${GLOBAL_CLOCKS}"
+            --sample-count "${SAMPLE_COUNT}"
+            --run-id "${RUN_ID}"
+            --out-dir ci-results
+          )
+          if [[ -n "${SEED}" ]]; then
+            args+=(--seed "${SEED}")
+          fi
+          if [[ -n "${EXTRA_ARGS}" ]]; then
+            read -r -a extra <<< "${EXTRA_ARGS}"
+            args+=("${extra[@]}")
+          fi
+          printf 'Executing: python3'
+          printf ' %q' "${args[@]}"
+          printf '\n'
+          exec python3 "${args[@]}"
+
+      - name: Upload regression results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uvhs-xs-v3-run-results-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            ci-results/results.json
+            ci-results/junit.xml
+            ci-results/summary.md
+            ci-results/logs/*.log
