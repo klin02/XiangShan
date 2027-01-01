@@ -99,6 +99,7 @@ jobs:
           exec python3 "${args[@]}"
 
       - name: Upload regression results and logs
+        id: upload_logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -110,3 +111,23 @@ jobs:
             ci-results/junit.xml
             ci-results/summary.md
             ci-results/logs/*.log
+
+      - name: Prepend artifact download link to summary
+        if: always()
+        env:
+          ARTIFACT_URL: ${{ steps.upload_logs.outputs.artifact-url }}
+          ARTIFACT_NAME: uvhs-xs-v2-run-results-${{ github.run_id }}-${{ github.run_attempt }}
+          NFS_LOG_DIR: /nfs/home/youkunlin/uvhs-ci/run-logs/xs-v2/gha-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          {
+            echo "### Artifacts & Persistent Logs"
+            if [[ -n "${ARTIFACT_URL}" ]]; then
+              echo "- **Download Logs Zip**: [${ARTIFACT_NAME}](${ARTIFACT_URL})"
+            else
+              echo "- **Download Logs Zip**: _not uploaded_"
+            fi
+            echo "- **NFS Persistent Dir**: \`${NFS_LOG_DIR}\`"
+            echo ""
+          } | { [[ -f "${GITHUB_STEP_SUMMARY}" ]] && cat - "${GITHUB_STEP_SUMMARY}" || cat; } > "${GITHUB_STEP_SUMMARY}.tmp" \
+            && cat "${GITHUB_STEP_SUMMARY}.tmp" > "${GITHUB_STEP_SUMMARY}" \
+            && rm -f "${GITHUB_STEP_SUMMARY}.tmp"
