@@ -75,7 +75,7 @@ jobs:
           BOARD_SLOT: ${{ inputs.board_slot || 'b0.f3' }}
           UVHS_V1_GLOBAL_CLOCKS: "14 15 16 17"
           XS_CONFIG: FpgaDiffKMHV2Config
-          DIFFTEST_REF: dc145b0c1734722c92db06837c0003ae0a097566
+          DIFFTEST_REF: 032c81f6752661060fde4b8b70bf04ff1b1ebc9f
           FORCE_BUILD: ${{ inputs.force_build && '1' || '0' }}
         run: |
           bash env-scripts/fpga_diff/ci/build_uvhs.sh --check-only
@@ -96,7 +96,7 @@ jobs:
           XS_EXTERNAL_LLC: "1"
           RTL_INCLUDE: /nfs/home/youkunlin/workspace/cmn/external_llc/external_llc.f
           DIFFTEST_REPO: https://github.com/klin02/difftest.git
-          DIFFTEST_REF: dc145b0c1734722c92db06837c0003ae0a097566
+          DIFFTEST_REF: 032c81f6752661060fde4b8b70bf04ff1b1ebc9f
           FORCE_BUILD: ${{ inputs.force_build && '1' || '0' }}
           WORK_ROOT: /var/tmp/uvhs-ci-work
           HEAVY_BUILD_LOCK: /var/tmp/uvhs-ci-heavy-build.lock
