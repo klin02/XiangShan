@@ -34,6 +34,11 @@ on:
         type: string
         required: false
         default: "18 19 20 21"
+      sparse_h2c:
+        description: "Sparse H2C mode (auto, on, off)"
+        type: string
+        required: false
+        default: "auto"
       extra_args:
         description: "Optional extra flags for run_suite.py (e.g. --only am-hello,linux-hello)"
         type: string
@@ -42,6 +47,7 @@ on:
 
 permissions:
   contents: read
+  checks: write
 
 concurrency:
   group: uvhs-board-b0f2
@@ -61,19 +67,56 @@ jobs:
           ref: ${{ inputs.env_scripts_ref || 'feat/uvhs-ci-xs' }}
           path: env-scripts
 
-      - name: Run UVHS board regression suite (XiangShan V3 -> b0.f2)
-        id: suite
+      - name: Plan board regression suite (XiangShan V3 -> b0.f2)
         env:
           BUNDLE_ID: ${{ inputs.bundle_id || 'latest' }}
           SAMPLE_COUNT: ${{ inputs.sample_count || '0' }}
           SEED: ${{ inputs.seed || '' }}
           BOARD_SLOT: ${{ inputs.board_slot || 'b0.f2' }}
           GLOBAL_CLOCKS: ${{ inputs.global_clocks || '18 19 20 21' }}
+          SPARSE_H2C: ${{ inputs.sparse_h2c || 'auto' }}
           EXTRA_ARGS: ${{ inputs.extra_args || '' }}
           RUN_ID: gha-${{ github.run_id }}-${{ github.run_attempt }}
           ENV_SCRIPTS_DIR: ${{ github.workspace }}/env-scripts
         run: |
           rm -rf ci-results
+          args=(
+            "${ENV_SCRIPTS_DIR}/fpga_diff/ci/run_suite.py"
+            --plan-only
+            --suite "${ENV_SCRIPTS_DIR}/fpga_diff/ci/workloads-xs-v3.json"
+            --design xs-v3
+            --repo "${GITHUB_REPOSITORY}"
+            --bundle-id "${BUNDLE_ID}"
+            --board-slot "${BOARD_SLOT}"
+            --global-clocks "${GLOBAL_CLOCKS}"
+            --sample-count "${SAMPLE_COUNT}"
+            --sparse-h2c "${SPARSE_H2C}"
+            --run-id "${RUN_ID}"
+            --out-dir ci-results
+          )
+          if [[ -n "${SEED}" ]]; then
+            args+=(--seed "${SEED}")
+          fi
+          if [[ -n "${EXTRA_ARGS}" ]]; then
+            read -r -a extra <<< "${EXTRA_ARGS}"
+            args+=("${extra[@]}")
+          fi
+          exec python3 "${args[@]}"
+
+      - name: Run UVHS board regression suite (XiangShan V3 -> b0.f2)
+        id: suite
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUNDLE_ID: ${{ inputs.bundle_id || 'latest' }}
+          SAMPLE_COUNT: ${{ inputs.sample_count || '0' }}
+          SEED: ${{ inputs.seed || '' }}
+          BOARD_SLOT: ${{ inputs.board_slot || 'b0.f2' }}
+          GLOBAL_CLOCKS: ${{ inputs.global_clocks || '18 19 20 21' }}
+          SPARSE_H2C: ${{ inputs.sparse_h2c || 'auto' }}
+          EXTRA_ARGS: ${{ inputs.extra_args || '' }}
+          RUN_ID: gha-${{ github.run_id }}-${{ github.run_attempt }}
+          ENV_SCRIPTS_DIR: ${{ github.workspace }}/env-scripts
+        run: |
           args=(
             "${ENV_SCRIPTS_DIR}/fpga_diff/ci/run_suite.py"
             --suite "${ENV_SCRIPTS_DIR}/fpga_diff/ci/workloads-xs-v3.json"
@@ -83,6 +126,8 @@ jobs:
             --board-slot "${BOARD_SLOT}"
             --global-clocks "${GLOBAL_CLOCKS}"
             --sample-count "${SAMPLE_COUNT}"
+            --sparse-h2c "${SPARSE_H2C}"
+            --github-check-name "UVHS Live Board [XS-V3 / b0.f2]"
             --run-id "${RUN_ID}"
             --out-dir ci-results
           )
