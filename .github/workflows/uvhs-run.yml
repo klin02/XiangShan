@@ -1,4 +1,5 @@
-name: UVHS VP1902 Board Run (XiangShan V2)
+name: UVHS VP1902 Board Run (XiangShan)
+run-name: "UVHS Board Run [XS-V2 / b0.f3] (${{ inputs.bundle_id || 'latest' }})"
 
 on:
   workflow_dispatch:

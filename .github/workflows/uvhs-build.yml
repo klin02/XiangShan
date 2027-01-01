@@ -1,4 +1,5 @@
-name: UVHS VP1902 Build (XiangShan V2)
+name: UVHS VP1902 Build (XiangShan)
+run-name: "UVHS Build [XS-V2 / b0.f3] (${{ github.ref_name }})"
 
 on:
   workflow_dispatch:
