@@ -52,7 +52,7 @@ jobs:
     # Public repo safety guard: never run pull_request events on self-hosted runners.
     if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
     runs-on: [self-hosted, uvhs-run]
-    timeout-minutes: 480
+    timeout-minutes: 720
     steps:
       - name: Checkout klin02/env-scripts
         uses: actions/checkout@v4
